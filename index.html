@@ -3,44 +3,80 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>APEX</title>
+<title>APEX | Decision support</title>
 <style>
-body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem}
-input,select,button{padding:.5rem;margin:.25rem}
-table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ccc;padding:.5rem;text-align:left}
+:root{--bg:#0a0e14;--card:#131a24;--line:#263041;--text:#eef2f7;--mute:#94a3b8;--silver:#cbd5e1;--hot:#f59e0b}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font-family:system-ui,"Segoe UI",sans-serif;background:radial-gradient(circle at top,#1a2433,var(--bg) 60%) fixed;color:var(--text);line-height:1.5}
+main{max-width:920px;margin:auto;padding:3rem 1.25rem}
+h1{font-size:3rem;letter-spacing:.35em;margin:0;font-weight:300}
+h2{font-size:1rem;color:var(--silver);margin:0 0 1rem}
+.mute,small{color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.25rem;margin-top:1rem}
+.row{display:flex;flex-wrap:wrap;gap:1rem;align-items:end}
+label{display:flex;flex-direction:column;gap:.35rem;font-size:.85rem;color:var(--mute);flex:1;min-width:180px}
+input,select{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:.7rem;font-size:1rem}
+button{padding:.75rem 1.4rem;border-radius:8px;border:1px solid var(--silver);background:var(--silver);color:var(--bg);font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--silver)}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1rem}
+.stats .card strong{display:block;font-size:1.6rem}
+.item{padding:.9rem 0;border-top:1px solid var(--line)}
+.top{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.badge{font-size:.75rem;border:1px solid var(--line);border-radius:99px;padding:.1rem .6rem;margin-left:.5rem;color:var(--mute)}
+.first .badge{border-color:var(--hot);color:var(--hot)}
+.bar{height:6px;border-radius:9px;background:var(--silver);margin-top:.6rem}.first .bar{background:var(--hot)}
 </style>
 </head>
 <body>
-<h1>APEX decision support</h1>
-<p>Independent concept using fictional data.</p>
-<label>Supplier <select id="s"><option value="S1">Northwind Electronics</option><option value="S2">Baltic Castings</option></select></label>
-<label>Days late <input id="d" type="number" min="0" value="30"></label>
+<main>
+<h1>APEX</h1>
+<p>See what a supplier delay affects, what it could cost, and what to decide first.</p>
+<small>Independent concept using fictional data. Not affiliated with any automaker.</small>
+<section class="card row">
+<label>Supplier<select id="s"><option value="S1">Northwind Electronics</option><option value="S2">Baltic Castings</option></select></label>
+<label>Days late<input id="d" type="number" min="0" value="30"></label>
 <button id="run">Analyze</button>
-<p id="summary"></p>
-<table><thead><tr><th>Milestone</th><th>Days late</th><th>Estimated cost (EUR)</th></tr></thead><tbody id="rows"></tbody></table>
-<div id="approval" hidden>
-<p>Public demo: use a made-up name.</p>
-<label>Demo name <input id="who" maxlength="50"></label>
-<button data-d="approved">Approve review</button><button data-d="rejected">Reject</button>
+</section>
+<div id="results" hidden>
+<div class="stats">
+<div class="card"><small>Estimated cost</small><strong id="total"></strong></div>
+<div class="card"><small>Milestones slipping</small><strong id="count"></strong></div>
+<div class="card"><small>Review first</small><strong id="first"></strong></div>
 </div>
-<p id="status"></p>
+<section class="card"><h2>Priority queue</h2><p id="summary"></p><div id="rows"></div></section>
+<section class="card" id="approval"><h2>Human decision required</h2>
+<div class="row"><label>Demo name (public demo: use a made-up name)<input id="who" maxlength="50"></label>
+<button data-d="approved">Approve review</button><button class="ghost" data-d="rejected">Reject</button></div></section>
+</div>
+<p id="status" role="status"></p>
+<section class="card"><h2>How it works</h2><p class="mute">Supplier → component → milestone → cost → human decision. A milestone slips only when the delay exceeds its schedule slack. Calculations are rule-based and tested; the brief is a template, not AI-generated.</p></section>
+</main>
 <script>
 const $ = id => document.getElementById(id);
+const eur = n => "€" + n.toLocaleString("en-US");
 let current;
 $("run").onclick = async () => {
   current = {supplier_id: $("s").value, delay_days: Number($("d").value)};
-  const r = await fetch("/brief?" + new URLSearchParams(current));
-  if (!r.ok) { $("status").textContent = "Check your inputs."; return; }
-  const b = await r.json();
+  $("results").hidden = true;
+  $("status").textContent = "Analyzing…";
+  const r = await fetch("/brief?" + new URLSearchParams(current)).catch(() => null);
+  if (!r || !r.ok || current.delay_days < 0) { $("status").textContent = "Couldn't analyze. Check your inputs and try again."; return; }
+  const b = await r.json(), m = b.milestones;
+  $("total").textContent = eur(b.total_cost);
+  $("count").textContent = m.length;
+  $("first").textContent = m.length ? m[0].name : "None";
   $("summary").textContent = b.summary;
-  $("rows").innerHTML = b.milestones.map(m => `<tr><td>${m.name}</td><td>${m.days_late}</td><td>${m.estimated_cost.toLocaleString()}</td></tr>`).join("");
+  $("rows").innerHTML = m.map((x, i) => `<div class="item ${i ? "" : "first"}"><div class="top"><span>${x.name}<span class="badge">Priority ${i + 1}</span></span><span>${x.days_late} days late · ${eur(x.estimated_cost)}</span></div><div class="bar" style="width:${x.estimated_cost / m[0].estimated_cost * 100}%"></div></div>`).join("");
   $("approval").hidden = !b.needs_approval;
+  $("results").hidden = false;
   $("status").textContent = "";
 };
 document.querySelectorAll("[data-d]").forEach(btn => btn.onclick = async () => {
   const r = await fetch("/decisions", {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({...current, approver: $("who").value, decision: btn.dataset.d})});
-  $("status").textContent = r.ok ? "Decision recorded: " + btn.dataset.d : "Enter your name (2+ characters).";
+    body: JSON.stringify({...current, approver: $("who").value, decision: btn.dataset.d})}).catch(() => null);
+  $("status").textContent = r && r.ok ? "Decision recorded: " + btn.dataset.d : "Enter a demo name (2+ characters).";
+  $("status").scrollIntoView({block: "nearest"});
 });
 </script>
 </body>
