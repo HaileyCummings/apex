@@ -15,7 +15,7 @@ app = FastAPI(title="APEX API")
 class Decision(BaseModel):
     supplier_id: str
     delay_days: int = Field(ge=0)
-    approver: str = Field(min_length=2)
+    approver: str = Field(min_length=2, max_length=50)
     decision: Literal["approved", "rejected"]
 
 
@@ -54,4 +54,5 @@ def decide(d: Decision):
 
 @app.get("/decisions")
 def decisions():
-    return audit_log
+    # Public demo with no login: leave approver names out of the response
+    return [{k: v for k, v in e.items() if k != "approver"} for e in audit_log]
